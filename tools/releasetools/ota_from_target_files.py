@@ -594,6 +594,13 @@ def ModifyTargetFilesDynamicPartitionInfo(input_file, key, value):
   if os.path.isdir(input_file):
     dynamic_partition_info_path = os.path.join(
         input_file, *DYNAMIC_PARTITION_INFO.split("/"))
+    # AB devices without PRODUCT_USE_DYNAMIC_PARTITIONS (e.g. android-x86)
+    # never generate this file; VABC cow tweaks are not applicable.
+    if not os.path.exists(dynamic_partition_info_path):
+      logger.warning(
+          "%s missing; skipping %s=%s (no dynamic partitions)",
+          DYNAMIC_PARTITION_INFO, key, value)
+      return input_file
     with open(dynamic_partition_info_path, "r") as fp:
       dynamic_partition_info = fp.read()
     dynamic_partition_info = ModifyKeyvalueList(
@@ -602,15 +609,21 @@ def ModifyTargetFilesDynamicPartitionInfo(input_file, key, value):
       fp.write(dynamic_partition_info)
     return input_file
 
+  with zipfile.ZipFile(input_file, 'r', allowZip64=True) as zfp:
+    if DYNAMIC_PARTITION_INFO not in zfp.namelist():
+      logger.warning(
+          "%s missing; skipping %s=%s (no dynamic partitions)",
+          DYNAMIC_PARTITION_INFO, key, value)
+      return input_file
+    dynamic_partition_info = zfp.read(DYNAMIC_PARTITION_INFO).decode()
+
   target_file = common.MakeTempFile(prefix="targetfiles-", suffix=".zip")
   shutil.copyfile(input_file, target_file)
   common.ZipDelete(target_file, DYNAMIC_PARTITION_INFO)
-  with zipfile.ZipFile(input_file, 'r', allowZip64=True) as zfp:
-    dynamic_partition_info = zfp.read(DYNAMIC_PARTITION_INFO).decode()
-    dynamic_partition_info = ModifyKeyvalueList(
-        dynamic_partition_info, key, value)
-    with zipfile.ZipFile(target_file, "a", allowZip64=True) as output_zip:
-      output_zip.writestr(DYNAMIC_PARTITION_INFO, dynamic_partition_info)
+  dynamic_partition_info = ModifyKeyvalueList(
+      dynamic_partition_info, key, value)
+  with zipfile.ZipFile(target_file, "a", allowZip64=True) as output_zip:
+    output_zip.writestr(DYNAMIC_PARTITION_INFO, dynamic_partition_info)
   return target_file
 
 def GetTargetFilesZipForCustomVABCCompression(input_file, vabc_compression_param):
